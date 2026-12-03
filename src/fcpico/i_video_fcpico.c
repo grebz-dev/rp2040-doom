@@ -39,7 +39,8 @@ uint8_t *wipe_yoffsets;
 uint32_t *wipe_linelookup;
 
 static int palette_num;
-static uint8_t line8[SCREENWIDTH];
+/* Word aligned for fcvideo_push_line's word loads. */
+static uint8_t __attribute__((aligned(4))) line8[SCREENWIDTH];
 static uint16_t overlay_offsets[VPATCHLIST_COUNT_OVERLAY];
 
 #if PICO_ON_DEVICE

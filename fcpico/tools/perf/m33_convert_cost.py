@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Estimate device conversion time of fcvideo_convert_staged.
 
-Builds the converter for Cortex-M33 (-Os, as MinSizeRel), runs one native-HUD
+Builds the converter for Cortex-M33 (-O2, as the device build compiles
+fcvideo.c; pass --opt=-Os for builds before that), runs one native-HUD
 conversion of a real Doom frame in Unicorn and counts executed instructions.
 The host-built reference state (tables, staged frame, previous attributes) is
 loaded into emulated RAM and the emulated picture bytes are checked against
@@ -38,6 +39,7 @@ def main() -> int:
     parser.add_argument("--playpal", type=Path, required=True)
     parser.add_argument("--frame", type=Path, required=True)
     parser.add_argument("--source", type=Path, default=ROOT / "port/video")
+    parser.add_argument("--opt", default="-O2", help="optimisation flag, e.g. --opt=-Os (default -O2)")
     args = parser.parse_args()
     inc = ["-I", str(ROOT / "port/video"), "-I", str(ROOT / "fcbus")]
     with tempfile.TemporaryDirectory() as tmp:
@@ -48,7 +50,7 @@ def main() -> int:
         subprocess.run([str(work / "state"), str(args.playpal), str(args.frame),
                         str(work / "state.bin")], check=True)
         elf = work / "conv.elf"
-        subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m33", "-mthumb", "-Os",
+        subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m33", "-mthumb", args.opt,
                         "-ffreestanding", "-nostdlib", "-w", *inc,
                         "-Wl,-Ttext=0x10000000", "-Wl,-Tdata=0x20000000", "-Wl,-e,entry",
                         "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",

@@ -5,12 +5,15 @@ applies, and a workaround where one exists.
 
 ## Performance
 
-- **Low frame rate with actors on screen.** Converting the background frame
-  takes about 38 ms per frame on the RP2350, against a design target of 8 ms.
-  In cosimulation the device-timing model gives 13–14.5 fps with native enemy
-  and pickup sprites and about 17.7 fps when actors are streamed. These are
-  modelled figures; frame rate on hardware has not been measured. The serial
-  `video` lines report published and rendered FPS on a running console.
+- **Low frame rate with actors on screen.** The last hardware capture measured
+  12.4–21.3 fps during demo play. Frame end waited 22.8 ms on average for the
+  console to present the previous world sprite generation, and background
+  conversion took 7.4 ms. Converter changes since then model about 5.6 ms for
+  conversion, plus about 3 ms less for scaling each composed frame. They have
+  not been measured on hardware. In cosimulation the device-timing model
+  gives 13–14.5 fps with native enemy and pickup sprites and about 17.7 fps
+  when actors are streamed. The serial `video` lines report published and
+  rendered FPS on a running console. See `docs/performance-findings.md`.
 - **Native sprites can lag or flash.** A picture waits until the console shows
   its world sprite generation, so sprite uploads (four tiles per NMI) can hold
   back pictures. Occasional whole-frame flashes or desyncs near the

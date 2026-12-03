@@ -191,6 +191,9 @@ void fcvideo_set_status_snapshot(fcvideo_t *video, const fcui_status_t *status) 
     video->status = *status;
 }
 
+/* A 32-bit word that may alias any byte buffer at any alignment. */
+typedef uint32_t __attribute__((aligned(1), may_alias)) fcvideo_word_t;
+
 static uint8_t attr_get(const uint8_t attr[MBX_ATTR_LEN], int bx, int by) {
     int index = (bx >> 1) + ((by >> 1) << 3);
     int shift = ((bx & 1) + ((by & 1) << 1)) * 2;
@@ -211,28 +214,26 @@ static void choose_attributes(fcvideo_t *video, uint8_t attr[MBX_ATTR_LEN]) {
                 attr_set(attr, bx, by, FCVIDEO_HUD_PALETTE);
             continue;
         }
-        /* Row-major sums in paired 16-bit lanes: 16 rows x 16 pixels x 255
-         * stays below 65536 per lane. */
+        /* Sums in paired 16-bit lanes: 16 rows x 16 pixels x 255 stays
+         * below 65536 per lane. One block at a time, four pixels per word
+         * load, keeps both sums and both tables in registers. */
         const uint32_t *pa = video->err_pair[0], *pb = video->err_pair[1];
-        uint32_t lanes[FCVIDEO_WIDTH / 16][2];
-        memset(lanes, 0, sizeof lanes);
-        for (int y = by * 16; y < by * 16 + 16; y++) {
-            const uint8_t *row = video->frame + y * FCVIDEO_WIDTH;
-            for (int bx = 0; bx < FCVIDEO_WIDTH / 16; bx++, row += 16) {
-                uint32_t a = 0, b = 0;
-                for (int x = 0; x < 16; x++) {
-                    unsigned index = row[x];
-                    a += pa[index];
-                    b += pb[index];
-                }
-                lanes[bx][0] += a;
-                lanes[bx][1] += b;
-            }
-        }
         uint32_t costs[FCVIDEO_WIDTH / 16][4];
         for (int bx = 0; bx < FCVIDEO_WIDTH / 16; bx++) {
-            costs[bx][0] = lanes[bx][0] & 0xFFFFu; costs[bx][1] = lanes[bx][0] >> 16;
-            costs[bx][2] = lanes[bx][1] & 0xFFFFu; costs[bx][3] = lanes[bx][1] >> 16;
+            const uint8_t *block = video->frame + by * 16 * FCVIDEO_WIDTH + bx * 16;
+            uint32_t a = 0, b = 0;
+            for (int y = 0; y < 16; y++, block += FCVIDEO_WIDTH) {
+                const fcvideo_word_t *row = (const fcvideo_word_t *)block;
+                for (int i = 0; i < 4; i++) {
+                    uint32_t w = row[i];
+                    unsigned p0 = w & 0xFFu, p1 = (w >> 8) & 0xFFu;
+                    unsigned p2 = (w >> 16) & 0xFFu, p3 = w >> 24;
+                    a += pa[p0] + pa[p1] + pa[p2] + pa[p3];
+                    b += pb[p0] + pb[p1] + pb[p2] + pb[p3];
+                }
+            }
+            costs[bx][0] = a & 0xFFFFu; costs[bx][1] = a >> 16;
+            costs[bx][2] = b & 0xFFFFu; costs[bx][3] = b >> 16;
         }
         for (int bx = 0; bx < FCVIDEO_WIDTH / 16; bx++) {
             const uint32_t *c = costs[bx];
@@ -265,7 +266,23 @@ void fcvideo_push_line(fcvideo_t *video, int y,
     int end = ((y + 1) * FCVIDEO_SCALED_HEIGHT + FCVIDEO_SRC_HEIGHT - 1)
             / FCVIDEO_SRC_HEIGHT;
     uint8_t *dst = video->frame + (FCVIDEO_TOP_MARGIN + first) * FCVIDEO_WIDTH;
-    for (int x = 0; x < FCVIDEO_WIDTH; x++) dst[x] = line[(x / 4) * 5 + (x & 3)];
+    /* Horizontal 320 -> 256 keeps source bytes 0..3 of every 5. Five source
+     * words give four output words, under one instruction per output pixel
+     * instead of about nine for a byte gather. Cortex-M33 LDR/STR accept
+     * unaligned addresses, but the engine's line buffer is word aligned. */
+#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "fcvideo_push_line packs words little-endian"
+#endif
+    _Static_assert(FCVIDEO_SRC_WIDTH == FCVIDEO_WIDTH / 4 * 5, "4-of-5 horizontal sampling");
+    const fcvideo_word_t *in = (const fcvideo_word_t *)line;
+    fcvideo_word_t *out = (fcvideo_word_t *)dst;
+    for (int x = 0; x < FCVIDEO_WIDTH; x += 16, in += 5, out += 4) {
+        uint32_t w1 = in[1], w2 = in[2], w3 = in[3];
+        out[0] = in[0];
+        out[1] = w1 >> 8 | w2 << 24;
+        out[2] = w2 >> 16 | w3 << 16;
+        out[3] = w3 >> 24 | in[4] << 8;
+    }
     for (int row = first + 1; row < end; row++) {
         memcpy(video->frame + (FCVIDEO_TOP_MARGIN + row) * FCVIDEO_WIDTH,
                dst, FCVIDEO_WIDTH);
