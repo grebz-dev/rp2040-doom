@@ -10,8 +10,7 @@
 #
 # This script needs network access (apt, git clone, one toolchain download)
 # that is not available in every environment that edits this repository, so
-# it is not run automatically. Run it by hand on a real Ubuntu 24.04 host or
-# CI runner:
+# it is not run automatically. Run it by hand on a real Ubuntu 24.04 host:
 #
 #   fcpico/tools/setup_env.sh
 #
@@ -22,8 +21,8 @@ log() { printf '>>> %s\n' "$*"; }
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 
 # ---------------------------------------------------------------------------
-# Versions -- keep in sync with fcpico/README.md "Toolchain pins" and
-# .github/workflows/fcpico-*.yml. Bump deliberately, in one commit, with a note there.
+# Versions -- keep in sync with fcpico/README.md "Toolchain pins".
+# Bump deliberately, in one commit, with a note there.
 # ---------------------------------------------------------------------------
 PICO_SDK_TAG="2.1.1"
 PICOTOOL_TAG="2.1.1"
